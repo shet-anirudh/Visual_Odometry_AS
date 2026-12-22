@@ -1,0 +1,15 @@
+# KITTI images, phone videos and other datasets
+data/
+
+# Local virtual environment
+.venv/
+
+# Run outputs, except the final results kept in the repo
+results/*
+!results/final/
+
+# Python and tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

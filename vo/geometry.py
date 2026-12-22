@@ -1,0 +1,89 @@
+"""Poses and rigid-body transforms.
+
+Conventions (see CLAUDE.md):
+- `T_a_b` maps points from frame b to frame a: `p_a = T_a_b @ p_b`.
+- Every pose is a 4x4 float64 matrix [[R, t], [0, 0, 0, 1]].
+- Camera axes: x right, y down, z forward.
+- Units: metres and radians.
+"""
+
+from collections.abc import Sequence
+
+import numpy as np
+
+
+def make_pose(R: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Build a 4x4 pose from a rotation and a translation.
+
+    Args:
+        R: (3, 3) rotation matrix of `T_a_b`, rotating b-frame vectors into frame a.
+        t: (3,) or (3, 1) translation of `T_a_b`: the origin of frame b, in frame a.
+
+    Returns:
+        (4, 4) float64 pose `T_a_b`.
+    """
+    R = np.asarray(R, dtype=np.float64)
+    t = np.asarray(t, dtype=np.float64).reshape(-1)
+    if R.shape != (3, 3):
+        raise ValueError(f"R must have shape (3, 3), got {R.shape}")
+    if t.shape != (3,):
+        raise ValueError(f"t must have 3 elements, got shape {t.shape}")
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = t
+    return T
+
+
+def invert_pose(T_a_b: np.ndarray) -> np.ndarray:
+    """Invert a rigid-body pose, using the structure of a rotation.
+
+    For T = [[R, t], [0, 1]], the inverse is [[R^T, -R^T t], [0, 1]]. This is exact for a
+    rigid pose and cheaper and more stable than a general 4x4 matrix inverse.
+
+    Args:
+        T_a_b: (4, 4) pose mapping frame b to frame a.
+
+    Returns:
+        (4, 4) float64 pose `T_b_a`, mapping frame a to frame b.
+    """
+    T_a_b = np.asarray(T_a_b, dtype=np.float64)
+    if T_a_b.shape != (4, 4):
+        raise ValueError(f"pose must have shape (4, 4), got {T_a_b.shape}")
+    R = T_a_b[:3, :3]
+    t = T_a_b[:3, 3]
+    return make_pose(R.T, -R.T @ t)
+
+
+def rotation_y(angle: float) -> np.ndarray:
+    """Rotation about the camera's y axis (which points down): a change of heading.
+
+    With y pointing down, a positive angle turns the forward axis z towards +x (to the
+    right), as seen from above.
+
+    Args:
+        angle: rotation angle in radians.
+
+    Returns:
+        (3, 3) float64 rotation matrix.
+    """
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+def chain_poses(relative_poses: Sequence[np.ndarray]) -> np.ndarray:
+    """Turn frame-to-frame motion into a trajectory of camera-to-world poses.
+
+    Visual odometry measures, for each new frame k, the pose `T_k_(k-1)` (often written
+    `T_curr_prev`): it maps points from the previous camera frame into the current one. This
+    is what `cv2.recoverPose` and `cv2.solvePnP` return. The world frame is defined as the
+    first camera frame, so the first output pose is the identity.
+
+    Args:
+        relative_poses: sequence of N (4, 4) poses. Element i is `T_(i+1)_i`, mapping points
+            from camera frame i into camera frame i+1. N may be 0.
+
+    Returns:
+        (N + 1, 4, 4) float64 array. Element k is `T_w_k` (camera k to world), with
+        element 0 the identity.
+    """
+    raise NotImplementedError("Write this yourself: see CLAUDE.md, 'Pose chaining'.")
