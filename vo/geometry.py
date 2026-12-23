@@ -86,4 +86,11 @@ def chain_poses(relative_poses: Sequence[np.ndarray]) -> np.ndarray:
         (N + 1, 4, 4) float64 array. Element k is `T_w_k` (camera k to world), with
         element 0 the identity.
     """
-    raise NotImplementedError("Write this yourself: see CLAUDE.md, 'Pose chaining'.")
+    poses = [np.eye(4)]  # T_w_0: the first camera defines the world frame
+    for T_curr_prev in relative_poses:
+        T_w_prev = poses[-1]
+        # The measurement maps prev -> curr; chaining needs curr -> prev, so invert it:
+        # T_w_curr = T_w_prev @ T_prev_curr, with T_prev_curr = inv(T_curr_prev).
+        T_w_curr = T_w_prev @ invert_pose(T_curr_prev)
+        poses.append(T_w_curr)
+    return np.array(poses)

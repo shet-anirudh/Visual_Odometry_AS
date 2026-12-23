@@ -8,7 +8,7 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M0.** Update this line when a milestone's check passes.
+**Current milestone: M1.** (M0 done 2026-12-23.) Update this line when a milestone's check passes.
 
 ## How to work with me
 
