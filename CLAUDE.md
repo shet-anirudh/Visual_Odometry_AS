@@ -8,7 +8,7 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M2.** Update this line when a milestone's check passes. (M0 done 2026-12-23.)
+**Current milestone: M3.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24.)
 
 Open items to come back to:
 - M1 not passed: RMS 0.868 px vs target 0.5 px (Android phone, portrait, 1080p, 2026-12-24).

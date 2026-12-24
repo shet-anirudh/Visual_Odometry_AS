@@ -7,6 +7,7 @@ dependencies = [
     "numpy",
     "opencv-python>=4.14,<5",
     "pyyaml",
+    "matplotlib",
 ]
 
 [project.optional-dependencies]
