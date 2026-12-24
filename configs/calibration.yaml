@@ -1,0 +1,22 @@
+# Checkerboard calibration of the phone camera (M1).
+# Run: python scripts/calibrate.py --video data/phone/calibration.mp4
+
+board:
+  # Inner corners (where four squares meet), not squares: a 10 x 7 square board has 9 x 6.
+  inner_corners: [9, 6]
+  # Side of one printed square in metres. Measure it with a ruler after printing.
+  # It sets the units of the board poses only; K, distortion and the error do not depend on it.
+  square_size_m: 0.025
+
+frames:
+  step: 10              # look at every 10th frame: neighbouring frames are nearly the same view
+  max_edge_width_px: 3.0  # reject blurry frames; OpenCV suggests below ~3 px is sharp
+
+calibration:
+  max_views: 40         # evenly spaced over the usable frames; synthetic tests show 15 is too few
+  min_views: 10
+  outlier_factor: 3.0   # drop views with error above 3x the median view error
+
+output: configs/phone_camera.yaml
+example_image: results/calibration/undistort_example.jpg
+seed: 0

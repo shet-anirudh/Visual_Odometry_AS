@@ -8,7 +8,15 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M1.** (M0 done 2026-12-23.) Update this line when a milestone's check passes.
+**Current milestone: M2.** Update this line when a milestone's check passes. (M0 done 2026-12-23.)
+
+Open items to come back to:
+- M1 not passed: RMS 0.868 px vs target 0.5 px (Android phone, portrait, 1080p, 2026-12-24).
+  K is stable (fx 1423, fy 1424). Evidence: shadows on the board, mostly head-on views, motion.
+  Re-record with no shadows, more tilt, holding still at each pose. Demo must use this phone,
+  portrait, same video settings.
+- Add a tilt/coverage warning to `scripts/calibrate.py`.
+- `scripts/download_kitti.py` can overwrite a `calib.txt` copied in while it runs.
 
 ## How to work with me
 
@@ -95,6 +103,7 @@ Do not use an existing VO/SLAM library for the pipeline: building it is the poin
 ```text
 configs/          one YAML per experiment
 vo/geometry.py    poses, projection, triangulation
+vo/calibration.py checkerboard detection and camera calibration (M1)
 vo/dataset.py     KITTI and video loaders
 vo/features.py    detection and matching
 vo/motion.py      essential matrix, PnP
