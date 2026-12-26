@@ -4,7 +4,9 @@ Estimates a camera's path from video using classical geometry: no deep learning,
 existing VO or SLAM library. The main result is **stereo visual odometry with sliding-window
 bundle adjustment**, evaluated on the KITTI odometry benchmark.
 
-![Estimated and true path on KITTI sequence 00](results/final/00.png)
+![The estimated path drawing itself beside the true one on KITTI sequence 00](results/final/00.gif)
+
+*KITTI sequence 00, 3.7 km. The estimate uses only the two cameras. The gap that opens up is drift.*
 
 ## Results
 
@@ -82,6 +84,19 @@ python scripts/plot.py --sequence 07 --estimate results/07_ba.txt --label "stere
 
 Use `configs/stereo.yaml` for the version without bundle adjustment (it writes `results/07.txt`).
 Sequence 07 has 1101 frames and took under 4 minutes with bundle adjustment on a 4-core CPU.
+
+## Make the animations
+
+After running a sequence with `configs/stereo_ba.yaml`:
+
+```bash
+python scripts/animate.py gif --sequence 07     # results/final/07.gif
+python scripts/animate.py video --sequence 07   # results/07_demo.mp4
+```
+
+The video shows the camera view with tracked points (green: used, red: rejected) above the
+growing path. Install `ffmpeg` first to get a small file that plays in browsers. It contains
+KITTI images, so it is not in this repository; credit KITTI if you share it.
 
 ## Run it on a phone video
 
