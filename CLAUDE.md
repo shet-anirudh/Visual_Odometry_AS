@@ -8,7 +8,7 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M3.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24.)
+**Current milestone: M4.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame.)
 
 Open items to come back to:
 - M1 not passed: RMS 0.868 px vs target 0.5 px (Android phone, portrait, 1080p, 2026-12-24).
@@ -17,6 +17,8 @@ Open items to come back to:
   portrait, same video settings.
 - Add a tilt/coverage warning to `scripts/calibrate.py`.
 - `scripts/download_kitti.py` can overwrite a `calib.txt` copied in while it runs.
+- 07 frames 638-640 and 1030 have 1-2 deg rotation error with normal inlier counts. Not yet
+  investigated (moving vehicle?). Check when the M4 trajectory shows a kink there.
 
 ## How to work with me
 

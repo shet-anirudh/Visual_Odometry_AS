@@ -1,0 +1,25 @@
+# Monocular frame-to-frame motion (M3). Starting settings from CLAUDE.md, not tuned values.
+# Run: python scripts/relative_motion.py --config configs/mono.yaml --sequence 04
+
+features:
+  n_features: 2000
+  grid: [4, 8]            # rows, columns of cells; KITTI images are about 1241 x 376
+  ratio: 0.75             # Lowe's ratio test, Hamming distance
+
+essential:
+  # USAC_ACCURATE, not plain RANSAC: in synthetic tests plain RANSAC was off by up to 0.15 deg
+  # even with zero noise, because it does not re-fit the model to its inliers. With 0.3 px
+  # noise: median rotation error 0.037 deg (USAC_ACCURATE) vs 0.075 deg (RANSAC).
+  method: USAC_ACCURATE
+  ransac_threshold_px: 1.0
+  confidence: 0.999
+
+weak_frame:
+  min_inliers: 30
+  min_median_flow_px: 0.5 # below this the camera has almost not moved
+  # Near a standstill recoverPose can return a rotation 180 deg off (sequence 07, frames
+  # 662, 667, 732, 1097). The largest true turn per frame on 00, 04, 05 and 07 is 4.8 deg.
+  max_rotation_deg: 30.0
+  # Fallback for a weak frame: assume no motion (identity) and count it in the report.
+
+seed: 0
