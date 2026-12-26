@@ -8,7 +8,7 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M6.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth, M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used.)
+**Current milestone: M7.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth, M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used, M6 done 2026-12-27: lower error than M5 on all of 00, 04, 05, 07.)
 
 Open items to come back to:
 - M1 not passed: RMS 0.868 px vs target 0.5 px (Android phone, portrait, 1080p, 2026-12-24).
@@ -18,12 +18,15 @@ Open items to come back to:
 - Add a tilt/coverage warning to `scripts/calibrate.py`.
 - `scripts/download_kitti.py` can overwrite a `calib.txt` copied in while it runs.
 - Stereo (M5) fixed the three monocular heading jumps on 07 (truck at 638-644, 732, 1030), but
-  heading still drifts by 8.4 deg over the sequence. M6 baseline to beat: 04 and 07 above.
-- M6 built 2026-12-26 but its check is not passed yet: it needs development sequences 00 and 05,
-  which are not downloaded. So far (configs/stereo_ba.yaml): 07 = 1.41 % / 0.829 deg/100m, 04 =
-  0.96 % / 0.525 deg/100m, both better than M5. With BA switched off but keyframes kept: 07 =
-  1.81 % / 1.032, 04 = 0.84 % / 0.611, so on 04 BA helps rotation but not translation.
-- BA is slow: 07 took 217 s, mostly in SciPy's lsmr solver. Sequence 00 is 4 times longer.
+  heading still drifts by 8.4 deg over the sequence.
+- M6 results, translation / rotation in deg/100m, no ground truth used. M5 = configs/stereo.yaml,
+  M6 = configs/stereo_ba.yaml:
+  00: 2.50 % / 1.064 -> 1.51 % / 0.575.  04: 1.55 % / 0.641 -> 0.96 % / 0.525.
+  05: 1.67 % / 0.812 -> 1.05 % / 0.440.  07: 2.21 % / 1.528 -> 1.41 % / 0.829.
+  With BA off but keyframes kept: 07 = 1.81 % / 1.032, 04 = 0.84 % / 0.611, so on 04 BA helps
+  rotation but not translation. Not measured on 00 and 05.
+- BA is slow, mostly SciPy's lsmr solver: 00 took 1083 s (4.2 frames/s) with other jobs running.
+- 09 and 10 (final results only) are not downloaded. 8.8 GB free on 2026-12-27.
 
 ## How to work with me
 
