@@ -1,5 +1,9 @@
-# Monocular frame-to-frame motion (M3). Starting settings from CLAUDE.md, not tuned values.
+# Monocular frame-to-frame motion (M3) and path (M4). Starting settings from CLAUDE.md, not tuned values.
 # Run: python scripts/relative_motion.py --config configs/mono.yaml --sequence 04
+# Run: python scripts/run.py --config configs/mono.yaml --sequence 07
+
+mode: mono
+scale: ground_truth      # one camera cannot measure distance; outputs must say so
 
 features:
   n_features: 2000

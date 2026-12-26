@@ -48,7 +48,10 @@ def main() -> None:
     if gt_path.exists():
         tracks.append(("ground truth", load_ground_truth_poses(args.sequence, args.root), "k"))
     if args.estimate:
-        tracks.append((args.label, load_poses(args.estimate), "tab:blue"))
+        label = args.label
+        if "scale_from_ground_truth" in args.estimate.stem:
+            label += " (scale from ground truth)"
+        tracks.append((label, load_poses(args.estimate), "tab:blue"))
     if not tracks:
         sys.exit(f"nothing to plot: no ground truth at {gt_path} and no --estimate given")
 

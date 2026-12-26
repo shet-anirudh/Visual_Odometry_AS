@@ -15,21 +15,19 @@ import sys
 import time
 from pathlib import Path
 
-import cv2
 import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vo.dataset import KITTI_ROOT, load_kitti_sequence, read_gray  # noqa: E402
-from vo.features import detect, match  # noqa: E402
+from vo.dataset import KITTI_ROOT, load_kitti_sequence  # noqa: E402
 from vo.metrics import (  # noqa: E402
     ground_truth_relative_poses,
     rotation_angle,
     rotation_error_deg,
     translation_direction_error_deg,
 )
-from vo.motion import relative_pose  # noqa: E402
+from vo.pipeline import estimate_motions  # noqa: E402
 
 TARGET_DEG = 0.1  # M3 goal from CLAUDE.md
 
@@ -47,54 +45,12 @@ def main() -> None:
     )
 
     config = yaml.safe_load(args.config.read_text())
-    cv2.setRNGSeed(config["seed"])
-    feat, ess, weak = config["features"], config["essential"], config["weak_frame"]
     seq = load_kitti_sequence(args.sequence, args.root)
     n_frames = min(len(seq), args.frames or len(seq))
-    K = seq.calib.K
 
     # 1. Estimate motion for every consecutive pair, using images only.
-    rows, estimates = [], []
     start = time.perf_counter()
-    prev = detect(read_gray(seq.left[0]), feat["n_features"], tuple(feat["grid"]))
-    for k in range(1, n_frames):
-        curr = detect(read_gray(seq.left[k]), feat["n_features"], tuple(feat["grid"]))
-        pairs = match(prev.descriptors, curr.descriptors, feat["ratio"])
-        est = relative_pose(
-            prev.points[pairs[:, 0]],
-            curr.points[pairs[:, 1]],
-            K,
-            threshold_px=ess["ransac_threshold_px"],
-            confidence=ess["confidence"],
-            min_inliers=weak["min_inliers"],
-            min_flow_px=weak["min_median_flow_px"],
-            method=ess["method"],
-            max_rotation_deg=weak["max_rotation_deg"],
-        )
-        estimates.append(est)
-        rows.append(
-            {
-                "frame": k,
-                "features_prev": len(prev),
-                "features_curr": len(curr),
-                "matches": est.n_matches,
-                "inliers": est.n_inliers,
-                "median_flow_px": round(est.median_flow_px, 3),
-                "median_epipolar_px": round(est.median_epipolar_px, 4),
-                "ok": est.ok,
-                "reason": est.reason,
-            }
-        )
-        logging.info(
-            "frame %4d: features %4d | matches %4d | inliers %4d | epipolar %.3f px%s",
-            k,
-            len(curr),
-            est.n_matches,
-            est.n_inliers,
-            est.median_epipolar_px,
-            "" if est.ok else f" | WEAK: {est.reason}",
-        )
-        prev = curr
+    estimates, rows = estimate_motions(seq.left[:n_frames], seq.calib.K, config)
     elapsed = time.perf_counter() - start
 
     # 2. Score against ground truth, if this sequence has it (metrics.py reads it).

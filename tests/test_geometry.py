@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from vo.geometry import chain_poses, invert_pose, make_pose, rotation_y
+from vo.geometry import chain_poses, chain_scaled_poses, invert_pose, make_pose, rotation_y
 
 
 def random_pose(rng: np.random.Generator) -> np.ndarray:
@@ -156,3 +156,55 @@ def test_chain_poses_does_not_change_its_input() -> None:
     chain_poses(relative)
     for original, after in zip(copies, relative, strict=True):
         np.testing.assert_array_equal(original, after)
+
+
+# ---------- chain_scaled_poses (M4) ----------
+
+
+def unit_motion(T_w_c: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
+    """What monocular VO measures on a known path: `T_curr_prev` with |t| = 1.
+
+    Also returns the (N - 1,) true step lengths that were removed.
+    """
+    relative = relative_from_path(T_w_c)
+    lengths = np.array([np.linalg.norm(T[:3, 3]) for T in relative])
+    unit = [make_pose(T[:3, :3], T[:3, 3] / d) for T, d in zip(relative, lengths, strict=True)]
+    return unit, lengths
+
+
+def test_chain_scaled_poses_recovers_known_path() -> None:
+    """The M4 check: unit directions plus the true step lengths give back the exact path."""
+    T_w_c = known_path(100)
+    unit, lengths = unit_motion(T_w_c)
+    # Vary the speed, so that one common scale for the whole path cannot pass.
+    lengths = lengths * np.linspace(0.5, 2.0, len(lengths))
+    result = chain_scaled_poses(unit, lengths)
+    assert result.shape == (100, 4, 4)
+    np.testing.assert_allclose(result[0], np.eye(4), atol=1e-12)
+    np.testing.assert_allclose(result[:, :3, :3], T_w_c[:, :3, :3], atol=1e-9)
+    np.testing.assert_allclose(result[:, 3], np.tile([0, 0, 0, 1.0], (100, 1)), atol=1e-12)
+    steps = np.diff(result[:, :3, 3], axis=0)
+    np.testing.assert_allclose(np.linalg.norm(steps, axis=1), lengths, atol=1e-9)
+    true_steps = np.diff(T_w_c[:, :3, 3], axis=0)
+    true_directions = true_steps / np.linalg.norm(true_steps, axis=1, keepdims=True)
+    np.testing.assert_allclose(steps / lengths[:, None], true_directions, atol=1e-9)
+
+
+def test_chain_scaled_poses_holds_still_on_a_weak_frame() -> None:
+    forward = make_pose(np.eye(3), [0.0, 0.0, -1.0])  # the camera moves 1 unit forward
+    result = chain_scaled_poses([forward, np.eye(4), forward], [2.0, 5.0, 3.0])
+    np.testing.assert_allclose(result[:, 2, 3], [0.0, 2.0, 2.0, 5.0], atol=1e-12)
+
+
+def test_chain_scaled_poses_does_not_change_its_input() -> None:
+    unit, lengths = unit_motion(known_path(5))
+    copies = [T.copy() for T in unit]
+    chain_scaled_poses(unit, lengths)
+    for original, after in zip(copies, unit, strict=True):
+        np.testing.assert_array_equal(original, after)
+
+
+def test_chain_scaled_poses_rejects_different_lengths() -> None:
+    unit, lengths = unit_motion(known_path(5))
+    with pytest.raises(ValueError):
+        chain_scaled_poses(unit, lengths[:-1])

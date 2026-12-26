@@ -94,3 +94,41 @@ def chain_poses(relative_poses: Sequence[np.ndarray]) -> np.ndarray:
         T_w_curr = T_w_prev @ invert_pose(T_curr_prev)
         poses.append(T_w_curr)
     return np.array(poses)
+
+
+def chain_scaled_poses(
+    relative_poses: Sequence[np.ndarray], step_lengths: Sequence[float]
+) -> np.ndarray:
+    """Chain monocular motion into a trajectory, giving each step a length in metres.
+
+    A monocular `T_curr_prev` has a translation of unit length: a direction, not a distance.
+    This gives each one its step length and then chains the result.
+
+    A weak frame arrives as the identity (zero translation). It must stay the identity,
+    whatever its step length, so the pose holds still for that frame.
+
+    Args:
+        relative_poses: sequence of N (4, 4) poses. Element i is `T_(i+1)_i`, mapping points
+            from camera frame i into camera frame i+1, with |t| = 1 (or 0 for a weak frame).
+            Must not be modified.
+        step_lengths: N distances in metres. Element i is how far the camera centre moved
+            between frames i and i+1.
+
+    Returns:
+        (N + 1, 4, 4) float64 array. Element k is `T_w_k` (camera k to world), with
+        element 0 the identity.
+
+    Raises:
+        ValueError: if the two inputs have different lengths.
+    """
+    if len(relative_poses) != len(step_lengths):
+        raise ValueError(f"{len(relative_poses)} poses but {len(step_lengths)} step lengths")
+    # Only the translation has a length to restore; the rotation is already complete. Scaling
+    # before the inversion is fine: inv([R, s t]) = [R^T, -s R^T t], the same length s.
+    # make_pose builds a new matrix, so the caller's poses are not changed. A weak frame has
+    # t = 0, and 0 times any length is still 0.
+    scaled = [
+        make_pose(T[:3, :3], length * T[:3, 3])
+        for T, length in zip(relative_poses, step_lengths, strict=True)
+    ]
+    return chain_poses(scaled)
