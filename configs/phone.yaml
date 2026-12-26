@@ -1,0 +1,26 @@
+# Path of a hand-held phone video (M7 demo). One camera, so the scale is unknown.
+# Run: python scripts/demo.py --video data/phone/demo.mp4
+# Starting guesses, not tuned: they have not been checked on a real walk yet.
+
+camera: configs/phone_camera.yaml   # from scripts/calibrate.py; same phone and orientation
+
+# Neighbouring frames at 30 frames/s are only centimetres apart when walking, too little to
+# measure the direction of travel. Every 6th frame is 0.2 s, about 0.25 m.
+frame_step: 6
+
+features:
+  n_features: 2000
+  grid: [8, 4]            # rows, columns of cells: portrait video
+  ratio: 0.75
+
+essential:
+  method: USAC_ACCURATE   # see configs/mono.yaml
+  ransac_threshold_px: 1.0
+  confidence: 0.999
+
+weak_frame:
+  min_inliers: 30
+  min_median_flow_px: 2.0   # higher than KITTI: more pixels and a shaking hand
+  max_rotation_deg: 30.0
+
+seed: 0

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
 
 KITTI_ROOT = Path("data/kitti")
 
@@ -47,6 +48,52 @@ def iter_video_frames(path: str | Path, step: int = 1) -> Iterator[tuple[int, np
             index += 1
     finally:
         capture.release()
+
+
+@dataclass
+class PhoneCamera:
+    """Calibrated phone camera, as saved by scripts/calibrate.py.
+
+    Attributes:
+        K: (3, 3) intrinsics, pixels.
+        dist: (5,) OpenCV distortion k1, k2, p1, p2, k3.
+        size: (width, height) in pixels of the video it was calibrated on.
+    """
+
+    K: np.ndarray
+    dist: np.ndarray
+    size: tuple[int, int]
+
+
+def load_phone_camera(path: str | Path) -> PhoneCamera:
+    """Read a calibration file such as configs/phone_camera.yaml."""
+    data = yaml.safe_load(Path(path).read_text())
+    return PhoneCamera(
+        K=np.array(data["K"], dtype=np.float64),
+        dist=np.array(data["dist_k1_k2_p1_p2_k3"], dtype=np.float64),
+        size=(int(data["image_width"]), int(data["image_height"])),
+    )
+
+
+def iter_undistorted_frames(
+    path: str | Path, camera: PhoneCamera, step: int = 1
+) -> Iterator[np.ndarray]:
+    """Read every `step`-th frame of a phone video and remove the lens distortion.
+
+    The output images follow the plain pinhole model with the same K. Raises ValueError if the
+    video is not the size the camera was calibrated at, because K would then be wrong.
+
+    Yields:
+        (H, W) uint8 grayscale images.
+    """
+    for _, image in iter_video_frames(path, step):
+        size = (image.shape[1], image.shape[0])
+        if size != camera.size:
+            raise ValueError(
+                f"{path} is {size[0]}x{size[1]} but the camera was calibrated at "
+                f"{camera.size[0]}x{camera.size[1]}: use the same orientation and resolution"
+            )
+        yield cv2.undistort(image, camera.K, camera.dist)
 
 
 # ---------- KITTI calibration ----------

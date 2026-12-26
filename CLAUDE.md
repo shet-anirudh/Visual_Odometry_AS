@@ -26,7 +26,11 @@ Open items to come back to:
   With BA off but keyframes kept: 07 = 1.81 % / 1.032, 04 = 0.84 % / 0.611, so on 04 BA helps
   rotation but not translation. Not measured on 00 and 05.
 - BA is slow, mostly SciPy's lsmr solver: 00 took 1083 s (4.2 frames/s) with other jobs running.
-- 09 and 10 (final results only) are not downloaded. 8.8 GB free on 2026-12-27.
+- M7 in progress. Final results, run once each from commit 0d62eec on 2026-12-27, M5 -> M6:
+  09: 2.38 % / 0.740 -> 1.55 % / 0.517.  10: 1.22 % / 0.813 -> 1.00 % / 0.615.
+  Do not change settings and re-run 09 or 10. README and results table are done
+  (`scripts/results_table.py`). Still needed: a new calibration video and a demo walk, then check
+  configs/phone.yaml on the walk; its settings are guesses. 7.4 GB free.
 
 ## How to work with me
 

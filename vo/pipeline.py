@@ -1,7 +1,7 @@
 """Joins the steps of visual odometry. No maths here (CLAUDE.md, "Layout")."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import cv2
@@ -26,12 +26,12 @@ log = logging.getLogger(__name__)
 
 
 def estimate_motions(
-    image_paths: Sequence[Path], K: np.ndarray, config: dict
+    images: Iterable[np.ndarray], K: np.ndarray, config: dict
 ) -> tuple[list[MotionEstimate], list[dict]]:
     """Monocular motion between every pair of consecutive images.
 
     Args:
-        image_paths: N left images in frame order.
+        images: N (H, W) uint8 grayscale images without distortion, in frame order.
         K: (3, 3) intrinsics.
         config: parsed configs/mono.yaml.
 
@@ -43,9 +43,10 @@ def estimate_motions(
     feat, ess, weak = config["features"], config["essential"], config["weak_frame"]
     n_features, grid = feat["n_features"], tuple(feat["grid"])
     estimates, rows = [], []
-    prev = detect(read_gray(image_paths[0]), n_features, grid)
-    for k in range(1, len(image_paths)):
-        curr = detect(read_gray(image_paths[k]), n_features, grid)
+    images = iter(images)
+    prev = detect(next(images), n_features, grid)
+    for k, image in enumerate(images, start=1):
+        curr = detect(image, n_features, grid)
         pairs = match(prev.descriptors, curr.descriptors, feat["ratio"])
         est = relative_pose(
             prev.points[pairs[:, 0]],
@@ -100,7 +101,7 @@ def run_monocular(
     Returns:
         (N, 4, 4) poses `T_w_c`, first one the identity, and the per-frame log rows.
     """
-    estimates, rows = estimate_motions(image_paths, K, config)
+    estimates, rows = estimate_motions((read_gray(p) for p in image_paths), K, config)
     return chain_scaled_poses([e.T_curr_prev for e in estimates], step_lengths), rows
 
 
@@ -321,3 +322,24 @@ def run_stereo_ba(
         )
     poses = np.array([world.keyframes[i].T_w_c @ T_kf_c for i, T_kf_c in located])
     return poses, rows
+
+
+def run_unknown_scale(
+    images: Iterable[np.ndarray], K: np.ndarray, config: dict
+) -> tuple[np.ndarray, list[dict]]:
+    """Monocular trajectory when nothing can supply the scale, e.g. a phone video.
+
+    Every step gets length 1, which amounts to assuming a steady speed. The result shows the
+    shape of the path, not its size; label it "unknown scale". Weak frames hold the pose.
+
+    Args:
+        images: N (H, W) uint8 grayscale images without distortion, in frame order.
+        K: (3, 3) intrinsics.
+        config: parsed configs/phone.yaml.
+
+    Returns:
+        (N, 4, 4) poses `T_w_c`, first one the identity, positions in steps rather than
+        metres, and the per-frame log rows.
+    """
+    estimates, rows = estimate_motions(images, K, config)
+    return chain_scaled_poses([e.T_curr_prev for e in estimates], np.ones(len(estimates))), rows

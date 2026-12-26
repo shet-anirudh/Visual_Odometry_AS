@@ -20,7 +20,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vo.dataset import KITTI_ROOT, load_kitti_sequence  # noqa: E402
+from vo.dataset import KITTI_ROOT, load_kitti_sequence, read_gray  # noqa: E402
 from vo.metrics import (  # noqa: E402
     ground_truth_relative_poses,
     rotation_angle,
@@ -50,7 +50,9 @@ def main() -> None:
 
     # 1. Estimate motion for every consecutive pair, using images only.
     start = time.perf_counter()
-    estimates, rows = estimate_motions(seq.left[:n_frames], seq.calib.K, config)
+    estimates, rows = estimate_motions(
+        (read_gray(p) for p in seq.left[:n_frames]), seq.calib.K, config
+    )
     elapsed = time.perf_counter() - start
 
     # 2. Score against ground truth, if this sequence has it (metrics.py reads it).
