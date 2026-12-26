@@ -10,7 +10,7 @@ import yaml
 import vo.pipeline
 from vo.dataset import StereoCalibration
 from vo.geometry import invert_pose, make_pose, rotation_y
-from vo.pipeline import run_stereo
+from vo.pipeline import run_stereo, run_stereo_ba
 
 W, H = 1241, 376
 K = np.array([[707.0, 0.0, 620.0], [0.0, 707.0, 188.0], [0.0, 0.0, 1.0]])
@@ -22,6 +22,7 @@ CALIB = StereoCalibration(
     P1=np.hstack([K, K @ [[-B], [0.0], [0.0]]]),
 )
 CONFIG = yaml.safe_load((Path(__file__).parents[1] / "configs/stereo.yaml").read_text())
+BA_CONFIG = yaml.safe_load((Path(__file__).parents[1] / "configs/stereo_ba.yaml").read_text())
 PIXELS_PER_M = 80.0
 
 
@@ -92,4 +93,48 @@ def test_run_stereo_never_reads_ground_truth(rendered, monkeypatch) -> None:
     monkeypatch.setattr("vo.metrics.load_ground_truth_poses", forbidden)
     left, right, _ = rendered
     run_stereo(left[:2], right[:2], CALIB, CONFIG)
+    run_stereo_ba(left[:2], right[:2], CALIB, BA_CONFIG)
     assert not hasattr(vo.pipeline, "load_ground_truth_poses")
+
+
+# ---------- keyframes and bundle adjustment (M6) ----------
+
+
+def ba_config(**keyframe) -> dict:
+    return {**BA_CONFIG, "keyframe": {**BA_CONFIG["keyframe"], **keyframe}}
+
+
+def test_run_stereo_ba_recovers_metric_path(rendered) -> None:
+    left, right, truth = rendered
+    # Every 0.3 m step becomes a keyframe, so the window fills up and slides.
+    poses, rows = run_stereo_ba(left, right, CALIB, ba_config(min_translation_m=0.2))
+    assert all(r["ok"] and r["keyframe"] for r in rows)
+    np.testing.assert_allclose(poses[:, :3, 3], truth[:, :3, 3], atol=0.05)
+    np.testing.assert_allclose(poses[:, :3, :3], truth[:, :3, :3], atol=0.005)
+
+
+def test_run_stereo_ba_between_keyframes(rendered) -> None:
+    left, right, truth = rendered
+    poses, rows = run_stereo_ba(left, right, CALIB, ba_config(min_translation_m=0.75))
+    assert [r["frame"] for r in rows if r["keyframe"]] == [3]
+    np.testing.assert_allclose(poses[:, :3, 3], truth[:, :3, 3], atol=0.05)
+
+
+def test_run_stereo_ba_survives_a_blank_frame(rendered, tmp_path: Path) -> None:
+    """The blank frame repeats the last motion, and tracking restarts after it."""
+    left, right, truth = rendered
+    blank = tmp_path / "blank.png"
+    cv2.imwrite(str(blank), np.zeros((H, W), np.uint8))
+    left, right = list(left), list(right)
+    left[2] = right[2] = blank
+    poses, rows = run_stereo_ba(left, right, CALIB, ba_config(min_translation_m=0.2))
+    # Frame 3 has no landmarks from the blank keyframe either, so it also repeats.
+    assert [r["fallback"] for r in rows[:4]] == ["", "repeat last motion", "repeat last motion", ""]
+    np.testing.assert_allclose(poses[:, :3, 3], truth[:, :3, 3], atol=0.1)
+
+
+def test_run_stereo_ba_stays_put_when_nothing_moves(rendered) -> None:
+    left, right, _ = rendered
+    poses, rows = run_stereo_ba([left[0]] * 3, [right[0]] * 3, CALIB, BA_CONFIG)
+    assert not any(r["keyframe"] for r in rows)
+    np.testing.assert_array_equal(poses, np.tile(np.eye(4), (3, 1, 1)))

@@ -7,9 +7,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from vo.bundle import bundle_adjust
 from vo.dataset import StereoCalibration, read_gray
-from vo.features import detect, match
-from vo.geometry import chain_poses, chain_scaled_poses
+from vo.features import Features, detect, match
+from vo.geometry import chain_poses, chain_scaled_poses, invert_pose
+from vo.mapping import (
+    Map,
+    add_keyframe,
+    apply_refinement,
+    is_keyframe,
+    landmarks_in_keyframe,
+    latest_window,
+)
 from vo.motion import MotionEstimate, pnp_pose, relative_pose
 from vo.stereo import match_stereo, points_from_disparity
 
@@ -179,3 +188,136 @@ def run_stereo(
         )
         prev = curr
     return chain_poses(motions), rows
+
+
+def run_stereo_ba(
+    left_paths: Sequence[Path],
+    right_paths: Sequence[Path],
+    calib: StereoCalibration,
+    config: dict,
+) -> tuple[np.ndarray, list[dict]]:
+    """Stereo trajectory with keyframes and sliding-window bundle adjustment.
+
+    Each frame is located by PnP against the landmarks of the last keyframe. When it has moved
+    far enough it becomes a keyframe itself, and bundle adjustment refines the last few
+    keyframes and their shared landmarks. Other frames are stored relative to their keyframe,
+    so they move with it when it is refined. The right image is needed only at keyframes.
+
+    Fallback for a weak frame: stay at the keyframe's pose if the image has barely moved since,
+    otherwise repeat the last frame-to-frame motion and start a new, unlinked keyframe.
+
+    Args and returns: as `run_stereo`, with config from configs/stereo_ba.yaml.
+    """
+    cv2.setRNGSeed(config["seed"])
+    feat, ste, pnp, weak = (config[k] for k in ("features", "stereo", "pnp", "weak_frame"))
+    kf_cfg, ba = config["keyframe"], config["bundle"]
+    n_features, grid, ratio = feat["n_features"], tuple(feat["grid"]), feat["ratio"]
+    world = Map()
+
+    def insert(k: int, T_w_c: np.ndarray, left: Features, matches: np.ndarray, linked: bool):
+        right = detect(read_gray(right_paths[k]), n_features, grid)
+        disparity = match_stereo(
+            left, right, ratio, ste["max_row_diff_px"], ste["min_disparity_px"]
+        )
+        points_c = points_from_disparity(left.points, disparity, calib)
+        return add_keyframe(world, k, T_w_c, left, disparity, points_c, matches, linked)
+
+    first = detect(read_gray(left_paths[0]), n_features, grid)
+    keyframe = insert(0, np.eye(4), first, np.zeros((0, 2), int), linked=False)
+    located = [(0, np.eye(4))]  # per frame: index of its keyframe, and T_kf_c
+    T_w_prev, last_motion = np.eye(4), np.eye(4)  # last_motion is T_prev_curr
+    rows = []
+    for k in range(1, len(left_paths)):
+        curr = detect(read_gray(left_paths[k]), n_features, grid)
+        pairs = match(keyframe.features.descriptors, curr.descriptors, ratio)
+        pairs = pairs[keyframe.landmark_ids[pairs[:, 0]] >= 0]
+        # Landmarks in the last KEYFRAME'S CAMERA frame, so PnP returns T_curr_kf.
+        points_kf = landmarks_in_keyframe(world, keyframe)
+        est = pnp_pose(
+            points_kf[pairs[:, 0]],
+            keyframe.features.points[pairs[:, 0]],
+            curr.points[pairs[:, 1]],
+            calib.K,
+            threshold_px=pnp["ransac_threshold_px"],
+            confidence=pnp["confidence"],
+            max_iterations=pnp["max_iterations"],
+            min_inliers=weak["min_inliers"],
+            min_flow_px=weak["min_median_flow_px"],
+        )
+        lost = not est.ok and not est.standstill
+        if lost:
+            T_kf_c = invert_pose(keyframe.T_w_c) @ T_w_prev @ last_motion
+            fallback = "repeat last motion"
+        else:
+            T_kf_c = invert_pose(est.T_curr_prev)  # the identity at a standstill
+            fallback = "" if est.ok else "stay at keyframe"
+        T_w_c = keyframe.T_w_c @ T_kf_c
+        last_motion = invert_pose(T_w_prev) @ T_w_c
+
+        new_keyframe = lost or (
+            est.ok
+            and is_keyframe(
+                T_kf_c,
+                est.n_inliers,
+                kf_cfg["min_translation_m"],
+                np.radians(kf_cfg["min_rotation_deg"]),
+                kf_cfg["min_inliers"],
+            )
+        )
+        result = None
+        if new_keyframe:
+            matches = pairs[est.inliers] if est.ok else np.zeros((0, 2), int)
+            keyframe = insert(k, T_w_c, curr, matches, linked=not lost)
+            located.append((len(world.keyframes) - 1, np.eye(4)))
+            if ba["enabled"]:
+                window = latest_window(world, ba["window"])
+                if len(window.keyframes) >= 2 and len(window.landmark_ids):
+                    result = bundle_adjust(
+                        np.array([kf.T_w_c for kf in window.keyframes]),
+                        world.points[window.landmark_ids],
+                        window.cam_index,
+                        window.point_index,
+                        window.observed,
+                        calib,
+                        ba["huber_px"],
+                        ba["rounds"],
+                        ba["max_evaluations"],
+                    )
+                    apply_refinement(world, window, result.T_w_c, result.points_w)
+        else:
+            located.append((len(world.keyframes) - 1, T_kf_c))
+        # After refinement, so the next motion starts from the best pose.
+        T_w_prev = keyframe.T_w_c @ located[-1][1]
+
+        rows.append(
+            {
+                "frame": k,
+                "features": len(curr),
+                "matches_with_depth": est.n_matches,
+                "inliers": est.n_inliers,
+                "median_flow_px": round(est.median_flow_px, 3),
+                "median_reprojection_px": round(est.median_error_px, 4),
+                "ok": est.ok,
+                "reason": est.reason,
+                "fallback": fallback,
+                "keyframe": new_keyframe,
+                "ba_landmarks": len(result.points_w) if result else "",
+                "ba_median_px_before": round(result.median_px_before, 4) if result else "",
+                "ba_median_px_after": round(result.median_px_after, 4) if result else "",
+                "ba_evaluations": result.evaluations if result else "",
+            }
+        )
+        log.info(
+            "frame %4d: with depth %4d | inliers %4d | reproj %.3f px%s%s%s",
+            k,
+            est.n_matches,
+            est.n_inliers,
+            est.median_error_px,
+            " | KEYFRAME" if new_keyframe else "",
+            f" | BA {result.median_px_before:.3f} -> {result.median_px_after:.3f} px"
+            if result
+            else "",
+            "" if est.ok else f" | WEAK: {est.reason}; {fallback}",
+        )
+    poses = np.array([world.keyframes[i].T_w_c @ T_kf_c for i, T_kf_c in located])
+    return poses, rows

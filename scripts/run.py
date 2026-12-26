@@ -1,9 +1,11 @@
 """Run visual odometry on a KITTI sequence and save the trajectory .
 
     python scripts/run.py --config configs/stereo.yaml --sequence 07
+    python scripts/run.py --config configs/stereo_ba.yaml --sequence 07
     python scripts/run.py --config configs/mono.yaml --sequence 07
 
 Stereo writes results/07.txt, 07_frames.csv and 07.yaml, and never reads ground truth.
+With bundle adjustment the stem is 07_ba, so both stereo results are kept.
 Monocular borrows its step lengths, so its files say so:
     07_mono_scale_from_ground_truth.txt         poses T_w_c, KITTI format
     07_mono_scale_from_ground_truth_frames.csv  matches, inliers, epipolar error per frame
@@ -25,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from vo.dataset import KITTI_ROOT, load_kitti_sequence, save_poses  # noqa: E402
 from vo.metrics import ground_truth_step_lengths  # noqa: E402
-from vo.pipeline import run_monocular, run_stereo  # noqa: E402
+from vo.pipeline import run_monocular, run_stereo, run_stereo_ba  # noqa: E402
 
 
 def main() -> None:
@@ -41,8 +43,8 @@ def main() -> None:
 
     config = yaml.safe_load(args.config.read_text())
     mode = config.get("mode")
-    if mode not in ("mono", "stereo"):
-        sys.exit(f"{args.config}: mode must be 'mono' or 'stereo', got {mode!r}")
+    if mode not in ("mono", "stereo", "stereo_ba"):
+        sys.exit(f"{args.config}: mode must be mono, stereo or stereo_ba, got {mode!r}")
     if mode == "mono" and config.get("scale") != "ground_truth":
         sys.exit(f"{args.config}: monocular mode needs 'scale: ground_truth'")
     seq = load_kitti_sequence(args.sequence, args.root)
@@ -51,6 +53,10 @@ def main() -> None:
     if mode == "stereo":
         poses, rows = run_stereo(seq.left, seq.right, seq.calib, config)
         name, title = args.sequence, "stereo, no ground truth used"
+    elif mode == "stereo_ba":
+        poses, rows = run_stereo_ba(seq.left, seq.right, seq.calib, config)
+        name = f"{args.sequence}_ba"
+        title = "stereo with bundle adjustment, no ground truth used"
     else:
         # The labelled monocular mode is the only place a run may read ground truth.
         lengths = ground_truth_step_lengths(args.sequence, args.root)
@@ -81,6 +87,8 @@ def main() -> None:
         groups.setdefault(key, []).append(r["frame"])
     for key, frames in groups.items():
         print(f"  {key}: {len(frames)} frames, {frames}")
+    if mode == "stereo_ba":
+        print(f"keyframes: {1 + sum(r['keyframe'] for r in rows)}")
     if inliers:
         print(f"inliers on ok frames: median {np.median(inliers):.0f}, min {min(inliers)}")
     print(f"saved: {stem.with_suffix('.txt')}")

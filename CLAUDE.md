@@ -19,6 +19,11 @@ Open items to come back to:
 - `scripts/download_kitti.py` can overwrite a `calib.txt` copied in while it runs.
 - Stereo (M5) fixed the three monocular heading jumps on 07 (truck at 638-644, 732, 1030), but
   heading still drifts by 8.4 deg over the sequence. M6 baseline to beat: 04 and 07 above.
+- M6 built 2026-12-26 but its check is not passed yet: it needs development sequences 00 and 05,
+  which are not downloaded. So far (configs/stereo_ba.yaml): 07 = 1.41 % / 0.829 deg/100m, 04 =
+  0.96 % / 0.525 deg/100m, both better than M5. With BA switched off but keyframes kept: 07 =
+  1.81 % / 1.032, 04 = 0.84 % / 0.611, so on 04 BA helps rotation but not translation.
+- BA is slow: 07 took 217 s, mostly in SciPy's lsmr solver. Sequence 00 is 4 times longer.
 
 ## How to work with me
 

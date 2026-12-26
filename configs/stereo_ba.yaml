@@ -1,0 +1,39 @@
+# Stereo visual odometry with keyframes and sliding-window bundle adjustment (M6).
+# Run: python scripts/run.py --config configs/stereo_ba.yaml --sequence 07
+# Scale comes from the stereo baseline. This mode never reads ground truth.
+# The first four sections match configs/stereo.yaml, so M5 and M6 can be compared.
+
+mode: stereo_ba
+
+features:
+  n_features: 2000
+  grid: [4, 8]            # rows, columns of cells
+  ratio: 0.75             # Lowe's ratio test, Hamming distance
+
+stereo:
+  max_row_diff_px: 1.0    # rectified images: a point is on the same row in both
+  min_disparity_px: 1.0   # smaller means very far away, where depth is mostly noise
+
+pnp:
+  ransac_threshold_px: 2.0  # reprojection error
+  confidence: 0.999
+  max_iterations: 1000
+
+weak_frame:
+  min_inliers: 30           # fewer: repeat the previous frame's motion
+  min_median_flow_px: 0.5   # less, since the last keyframe: stay at the keyframe's pose
+
+# A frame becomes a keyframe when any of these is true. Starting guesses, not tuned.
+keyframe:
+  min_translation_m: 1.5
+  min_rotation_deg: 5.0
+  min_inliers: 100          # few points still tracked: refresh before tracking is lost
+
+bundle:
+  enabled: true
+  window: 5                 # keyframes; the first is held fixed
+  huber_px: 1.0             # errors beyond this count linearly, not squared
+  rounds: 3                 # times the Huber weights are recomputed
+  max_evaluations: 5        # solver steps per round
+
+seed: 0

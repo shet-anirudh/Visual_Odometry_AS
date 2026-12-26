@@ -6,19 +6,7 @@ This module may read ground truth (CLAUDE.md). Pipeline code must not.
 import numpy as np
 
 from vo.dataset import KITTI_ROOT, load_ground_truth_poses
-from vo.geometry import invert_pose
-
-
-def rotation_angle(R: np.ndarray) -> float:
-    """Angle of a rotation matrix in radians, accurate also for tiny angles.
-
-    Uses atan2(sin, cos) instead of arccos((trace - 1) / 2), which loses precision near 0:
-    the per-frame errors here are hundredths of a degree.
-    """
-    R = np.asarray(R, dtype=np.float64)
-    cos = (np.trace(R) - 1.0) / 2.0
-    sin = np.linalg.norm([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]]) / 2.0
-    return float(np.arctan2(sin, cos))
+from vo.geometry import invert_pose, rotation_angle
 
 
 def rotation_error_deg(R_est: np.ndarray, R_true: np.ndarray) -> float:
