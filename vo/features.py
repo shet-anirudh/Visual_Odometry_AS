@@ -60,7 +60,12 @@ def detect(image: np.ndarray, n_features: int = 2000, grid: tuple[int, int] = (4
     return Features(points, descriptors)
 
 
-def match(desc_a: np.ndarray, desc_b: np.ndarray, ratio: float = 0.75) -> np.ndarray:
+def match(
+    desc_a: np.ndarray,
+    desc_b: np.ndarray,
+    ratio: float = 0.75,
+    allowed: np.ndarray | None = None,
+) -> np.ndarray:
     """Match descriptors by Hamming distance, keeping only clear winners (Lowe's ratio test).
 
     For each descriptor in a, find its two nearest descriptors in b. Keep the match only if
@@ -71,6 +76,8 @@ def match(desc_a: np.ndarray, desc_b: np.ndarray, ratio: float = 0.75) -> np.nda
         desc_a: (Na, 32) uint8 descriptors of the first image (e.g. previous frame).
         desc_b: (Nb, 32) uint8 descriptors of the second image (e.g. current frame).
         ratio: the ratio-test threshold.
+        allowed: optional (Na, Nb) bool; only pairs marked True are considered. A descriptor
+            with fewer than two allowed candidates gets no match: nothing to compare it with.
 
     Returns:
         (M, 2) int array of index pairs (i, j): desc_a[i] matches desc_b[j].
@@ -79,7 +86,8 @@ def match(desc_a: np.ndarray, desc_b: np.ndarray, ratio: float = 0.75) -> np.nda
         return np.zeros((0, 2), dtype=int)
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     pairs = []
-    for candidates in matcher.knnMatch(desc_a, desc_b, k=2):
+    mask = None if allowed is None else allowed.astype(np.uint8)
+    for candidates in matcher.knnMatch(desc_a, desc_b, k=2, mask=mask):
         if len(candidates) == 2 and candidates[0].distance < ratio * candidates[1].distance:
             pairs.append((candidates[0].queryIdx, candidates[0].trainIdx))
     return np.array(pairs, dtype=int).reshape(-1, 2)

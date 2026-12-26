@@ -8,7 +8,7 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M5.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth.)
+**Current milestone: M6.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth, M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used.)
 
 Open items to come back to:
 - M1 not passed: RMS 0.868 px vs target 0.5 px (Android phone, portrait, 1080p, 2026-12-24).
@@ -17,10 +17,8 @@ Open items to come back to:
   portrait, same video settings.
 - Add a tilt/coverage warning to `scripts/calibrate.py`.
 - `scripts/download_kitti.py` can overwrite a `calib.txt` copied in while it runs.
-- 07 heading error (8.2 deg at the end) comes mostly from three places. Frames 638-644: matches on
-  a moving truck are accepted as RANSAC inliers (confirmed). Frame 1030: possibly the car ahead
-  (not confirmed). Frame 732: a real 1 deg turn is lost, because recoverPose returns ~180 deg
-  and the fallback holds the pose. Check whether stereo + PnP (M5) fixes them.
+- Stereo (M5) fixed the three monocular heading jumps on 07 (truck at 638-644, 732, 1030), but
+  heading still drifts by 8.4 deg over the sequence. M6 baseline to beat: 04 and 07 above.
 
 ## How to work with me
 

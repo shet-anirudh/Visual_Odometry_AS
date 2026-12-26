@@ -90,7 +90,7 @@ def test_relative_pose_with_noise_and_outliers() -> None:
     assert est.inliers[outliers].mean() < 0.1  # outliers rejected
     good = np.setdiff1d(np.arange(len(a)), outliers)
     assert est.inliers[good].mean() > 0.9  # real matches kept
-    assert est.median_epipolar_px < 0.6  # about the noise level
+    assert est.median_error_px < 0.6  # about the noise level
 
 
 def test_relative_pose_returns_T_curr_prev() -> None:

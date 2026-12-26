@@ -23,13 +23,15 @@ class MotionEstimate:
     Attributes:
         T_curr_prev: (4, 4) pose mapping points from the previous camera frame into the
             current one (`x_curr = R @ x_prev + t`). For monocular motion t has unit length:
-            it is a direction only. Identity when `ok` is False.
-        inliers: (N,) bool, matches within the RANSAC threshold of their epipolar lines.
+            it is a direction only. From PnP it is in metres. Identity when `ok` is False.
+        inliers: (N,) bool, matches within the RANSAC threshold.
         ok: False for a weak frame; `reason` says why and T_curr_prev is the identity.
         reason: empty when ok, otherwise a short explanation for the log.
         n_matches: number of input matches N.
         median_flow_px: median distance a matched point moved between the frames, pixels.
-        median_epipolar_px: median distance of inlier points from their epipolar lines, pixels.
+        median_error_px: median error of the inliers, pixels: distance from the epipolar line
+            (essential matrix) or reprojection error (PnP).
+        standstill: True when PnP found the frame weak because the image barely moved.
     """
 
     T_curr_prev: np.ndarray
@@ -38,7 +40,8 @@ class MotionEstimate:
     reason: str
     n_matches: int
     median_flow_px: float
-    median_epipolar_px: float
+    median_error_px: float
+    standstill: bool = False
 
     @property
     def n_inliers(self) -> int:
@@ -146,3 +149,80 @@ def relative_pose(
     t = t.ravel()
     errors = epipolar_distances(pts_prev[inliers], pts_curr[inliers], K, R, t)
     return MotionEstimate(make_pose(R, t), inliers, True, "", n, flow, float(np.median(errors)))
+
+
+def pnp_pose(
+    points_prev: np.ndarray,
+    pts_prev: np.ndarray,
+    pts_curr: np.ndarray,
+    K: np.ndarray,
+    threshold_px: float = 2.0,
+    confidence: float = 0.999,
+    max_iterations: int = 1000,
+    min_inliers: int = 30,
+    min_flow_px: float = 0.5,
+) -> MotionEstimate:
+    """Estimate metric motion from 3D points and where they appear in the current image.
+
+    The 3D points are in the PREVIOUS CAMERA frame, not the world frame, so the result is
+    `T_curr_prev` and must be inverted before chaining. RANSAC tries poses from small samples
+    and keeps the one most points agree with; Levenberg-Marquardt then minimises the squared
+    reprojection error over all its inliers.
+
+    Weak frames are reported as in `relative_pose`: `ok` is False, the reason is logged and
+    T_curr_prev is the identity. The caller chooses the fallback.
+
+    Args:
+        points_prev: (N, 3) points in the previous left camera frame, metres.
+        pts_prev: (N, 2) pixels (u, v) of the points in the previous left image; used only to
+            measure how far the image moved.
+        pts_curr: (N, 2) pixels (u, v) of the points in the current left image.
+        K: (3, 3) intrinsics.
+        threshold_px: RANSAC inlier threshold on the reprojection error.
+        confidence: RANSAC confidence.
+        max_iterations: RANSAC iteration limit.
+        min_inliers: fewer inliers than this makes the frame weak.
+        min_flow_px: median motion below this makes the frame weak, with `standstill` set.
+
+    Returns:
+        MotionEstimate with `T_curr_prev` (`x_curr = R @ x_prev + t`), t in metres.
+    """
+    points_prev = np.asarray(points_prev, np.float64).reshape(-1, 3)
+    pts_prev = np.asarray(pts_prev, np.float64).reshape(-1, 2)
+    pts_curr = np.asarray(pts_curr, np.float64).reshape(-1, 2)
+    n = len(points_prev)
+    flow = float(np.median(np.linalg.norm(pts_curr - pts_prev, axis=1))) if n else 0.0
+
+    def weak(
+        reason: str, inliers: np.ndarray | None = None, standstill: bool = False
+    ) -> MotionEstimate:
+        log.info("weak frame: %s (3D points %d, median flow %.2f px)", reason, n, flow)
+        mask = np.zeros(n, bool) if inliers is None else inliers
+        return MotionEstimate(np.eye(4), mask, False, reason, n, flow, float("nan"), standstill)
+
+    if n < min_inliers:
+        return weak(f"only {n} matches with depth")
+    if flow < min_flow_px:
+        return weak(f"almost no motion ({flow:.2f} px)", standstill=True)
+
+    found, rvec, tvec, index = cv2.solvePnPRansac(
+        points_prev,
+        pts_curr,
+        K,
+        None,  # KITTI images are rectified: no distortion
+        iterationsCount=max_iterations,
+        reprojectionError=threshold_px,
+        confidence=confidence,
+        flags=cv2.SOLVEPNP_P3P,
+    )
+    if not found or index is None:
+        return weak("PnP found no pose")
+    inliers = np.zeros(n, bool)
+    inliers[index.ravel()] = True
+    if inliers.sum() < min_inliers:
+        return weak(f"only {inliers.sum()} inliers", inliers)
+    rvec, tvec = cv2.solvePnPRefineLM(points_prev[inliers], pts_curr[inliers], K, None, rvec, tvec)
+    projected, _ = cv2.projectPoints(points_prev[inliers], rvec, tvec, K, None)
+    errors = np.linalg.norm(projected.reshape(-1, 2) - pts_curr[inliers], axis=1)
+    R, _ = cv2.Rodrigues(rvec)
+    return MotionEstimate(make_pose(R, tvec), inliers, True, "", n, flow, float(np.median(errors)))

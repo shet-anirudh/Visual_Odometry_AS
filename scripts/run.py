@@ -1,8 +1,10 @@
-"""Run visual odometry on a KITTI sequence and save the trajectory (M4: monocular).
+"""Run visual odometry on a KITTI sequence and save the trajectory .
 
+    python scripts/run.py --config configs/stereo.yaml --sequence 07
     python scripts/run.py --config configs/mono.yaml --sequence 07
 
-Writes to results/, all with the same stem:
+Stereo writes results/07.txt, 07_frames.csv and 07.yaml, and never reads ground truth.
+Monocular borrows its step lengths, so its files say so:
     07_mono_scale_from_ground_truth.txt         poses T_w_c, KITTI format
     07_mono_scale_from_ground_truth_frames.csv  matches, inliers, epipolar error per frame
     07_mono_scale_from_ground_truth.yaml        the config used
@@ -23,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from vo.dataset import KITTI_ROOT, load_kitti_sequence, save_poses  # noqa: E402
 from vo.metrics import ground_truth_step_lengths  # noqa: E402
-from vo.pipeline import run_monocular  # noqa: E402
+from vo.pipeline import run_monocular, run_stereo  # noqa: E402
 
 
 def main() -> None:
@@ -38,19 +40,28 @@ def main() -> None:
     )
 
     config = yaml.safe_load(args.config.read_text())
-    if config.get("mode") != "mono" or config.get("scale") != "ground_truth":
-        sys.exit(f"{args.config}: only 'mode: mono' with 'scale: ground_truth' exists so far")
+    mode = config.get("mode")
+    if mode not in ("mono", "stereo"):
+        sys.exit(f"{args.config}: mode must be 'mono' or 'stereo', got {mode!r}")
+    if mode == "mono" and config.get("scale") != "ground_truth":
+        sys.exit(f"{args.config}: monocular mode needs 'scale: ground_truth'")
     seq = load_kitti_sequence(args.sequence, args.root)
 
     start = time.perf_counter()
-    # The labelled monocular mode is the only place a run may read ground truth.
-    lengths = ground_truth_step_lengths(args.sequence, args.root)
-    if len(lengths) != len(seq) - 1:
-        sys.exit(f"{len(seq)} images but {len(lengths) + 1} ground-truth poses")
-    poses, rows = run_monocular(seq.left, seq.calib.K, lengths, config)
+    if mode == "stereo":
+        poses, rows = run_stereo(seq.left, seq.right, seq.calib, config)
+        name, title = args.sequence, "stereo, no ground truth used"
+    else:
+        # The labelled monocular mode is the only place a run may read ground truth.
+        lengths = ground_truth_step_lengths(args.sequence, args.root)
+        if len(lengths) != len(seq) - 1:
+            sys.exit(f"{len(seq)} images but {len(lengths) + 1} ground-truth poses")
+        poses, rows = run_monocular(seq.left, seq.calib.K, lengths, config)
+        name = f"{args.sequence}_mono_scale_from_ground_truth"
+        title = "monocular, SCALE FROM GROUND TRUTH"
     elapsed = time.perf_counter() - start
 
-    stem = Path("results") / f"{args.sequence}_mono_scale_from_ground_truth"
+    stem = Path("results") / name
     save_poses(stem.with_suffix(".txt"), poses)
     shutil.copyfile(args.config, stem.with_suffix(".yaml"))
     log_path = stem.with_name(stem.name + "_frames.csv")
@@ -61,11 +72,15 @@ def main() -> None:
 
     weak = [r for r in rows if not r["ok"]]
     inliers = [r["inliers"] for r in rows if r["ok"]]
-    print(f"sequence {args.sequence}, monocular, SCALE FROM GROUND TRUTH, config {args.config}")
+    print(f"sequence {args.sequence}, {title}, config {args.config}")
     print(f"{len(poses)} poses in {elapsed:.0f} s ({len(rows) / elapsed:.1f} frames/s)")
-    print(f"weak frames: {len(weak)} of {len(rows)} (pose held still)")
-    if weak:
-        print(f"  frames: {[r['frame'] for r in weak]}")
+    print(f"weak frames: {len(weak)} of {len(rows)}")
+    groups: dict[str, list[int]] = {}
+    for r in weak:
+        key = f"{r['reason'].split(' (')[0]}; {r.get('fallback', 'hold pose')}"
+        groups.setdefault(key, []).append(r["frame"])
+    for key, frames in groups.items():
+        print(f"  {key}: {len(frames)} frames, {frames}")
     if inliers:
         print(f"inliers on ok frames: median {np.median(inliers):.0f}, min {min(inliers)}")
     print(f"saved: {stem.with_suffix('.txt')}")
