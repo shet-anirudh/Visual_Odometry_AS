@@ -31,7 +31,8 @@ def write_video(path: Path, images: list[np.ndarray]) -> Path:
 def test_saved_calibration_loads() -> None:
     camera = load_phone_camera(ROOT / CONFIG["camera"])
     assert camera.K.shape == (3, 3) and camera.dist.shape == (5,)
-    assert camera.size[0] < camera.size[1]  # portrait
+    # The image centre and the lens centre are close; swapped width and height would show here.
+    np.testing.assert_allclose(camera.K[:2, 2], np.array(camera.size) / 2, atol=100)
 
 
 def test_undistortion_moves_a_dot_to_its_pinhole_position(tmp_path: Path) -> None:

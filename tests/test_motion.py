@@ -14,7 +14,7 @@ from vo.metrics import (
     rotation_error_deg,
     translation_direction_error_deg,
 )
-from vo.motion import epipolar_distances, relative_pose
+from vo.motion import epipolar_distances, other_rotation, relative_pose
 
 K = np.array([[707.0, 0.0, 601.9], [0.0, 707.0, 183.1], [0.0, 0.0, 1.0]])  # KITTI-like
 W, H = 1241, 376
@@ -142,6 +142,28 @@ def test_relative_pose_rejects_implausible_rotation() -> None:
     assert not est.ok
     assert "implausible rotation" in est.reason
     assert relative_pose(a, b, K, max_rotation_deg=60.0).ok  # same data, looser limit
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_relative_pose_corrects_a_flipped_rotation(monkeypatch, sign: float) -> None:
+    """If recoverPose picks the solution turned by 180 degrees, the true motion is still found.
+
+    Both signs of the wrong translation are tried: the points in front must decide.
+    """
+    cv2.setRNGSeed(0)
+    rng = np.random.default_rng(12)
+    a, b, T_true, _ = street_scene(rng, FORWARD_AND_TURN, noise_px=0, outlier_fraction=0)
+    real = cv2.recoverPose
+
+    def flipped(E, *args, **kwargs):
+        n, R, t, mask = real(E, *args, **kwargs)
+        return n, other_rotation(E, R), sign * t, mask
+
+    monkeypatch.setattr(cv2, "recoverPose", flipped)
+    est = relative_pose(a, b, K)
+    assert est.ok and "replaced" in est.reason
+    assert rotation_error_deg(est.T_curr_prev[:3, :3], T_true[:3, :3]) < 0.05
+    assert translation_direction_error_deg(est.T_curr_prev[:3, 3], T_true[:3, 3]) < 1.0
 
 
 def test_relative_pose_rejects_unknown_method() -> None:

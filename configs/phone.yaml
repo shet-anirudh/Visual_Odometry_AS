@@ -1,6 +1,7 @@
 # Path of a hand-held phone video (M7 demo). One camera, so the scale is unknown.
 # Run: python scripts/demo.py --video data/phone/demo.mp4
-# Starting guesses, not tuned: they have not been checked on a real walk yet.
+# Chosen before the demo walk was recorded and not tuned on it; only the grid was turned from
+# portrait to landscape to match the video.
 
 camera: configs/phone_camera.yaml   # from scripts/calibrate.py; same phone and orientation
 
@@ -10,7 +11,7 @@ frame_step: 6
 
 features:
   n_features: 2000
-  grid: [8, 4]            # rows, columns of cells: portrait video
+  grid: [4, 8]            # rows, columns of cells: landscape video
   ratio: 0.75
 
 essential:

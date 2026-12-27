@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from vo.geometry import make_pose
+from vo.geometry import make_pose, rotation_angle
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ class MotionEstimate:
             it is a direction only. From PnP it is in metres. Identity when `ok` is False.
         inliers: (N,) bool, matches within the RANSAC threshold.
         ok: False for a weak frame; `reason` says why and T_curr_prev is the identity.
-        reason: empty when ok, otherwise a short explanation for the log.
+        reason: why the frame is weak, or a note if the rotation had to be corrected; else empty.
         n_matches: number of input matches N.
         median_flow_px: median distance a matched point moved between the frames, pixels.
         median_error_px: median error of the inliers, pixels: distance from the epipolar line
@@ -73,6 +73,30 @@ def epipolar_distances(
     return np.abs(np.sum(lines * b, axis=1)) / np.maximum(np.hypot(lines[:, 0], lines[:, 1]), 1e-12)
 
 
+def other_rotation(E: np.ndarray, R: np.ndarray) -> np.ndarray:
+    """The second (3, 3) rotation that explains the essential matrix E as well as R does."""
+    R1, R2, _ = cv2.decomposeEssentialMat(E)
+    return R1 if rotation_angle(R.T @ R2) < rotation_angle(R.T @ R1) else R2
+
+
+def points_in_front(
+    pts_prev: np.ndarray, pts_curr: np.ndarray, K: np.ndarray, R: np.ndarray, t: np.ndarray
+) -> int:
+    """How many matched pixels triangulate to a point in front of both cameras.
+
+    Args:
+        pts_prev, pts_curr: (N, 2) matched pixels (u, v).
+        K: (3, 3) intrinsics.
+        R, t: motion `T_curr_prev` (`x_curr = R @ x_prev + t`).
+    """
+    P_prev = K @ np.eye(3, 4)
+    P_curr = K @ np.column_stack([R, t])
+    X = cv2.triangulatePoints(P_prev, P_curr, pts_prev.T, pts_curr.T)  # (4, N), previous frame
+    with np.errstate(divide="ignore", invalid="ignore"):
+        X = X[:3] / X[3]
+    return int(((X[2] > 0) & ((R @ X + t[:, None])[2] > 0)).sum())
+
+
 def relative_pose(
     pts_prev: np.ndarray,
     pts_curr: np.ndarray,
@@ -105,9 +129,11 @@ def relative_pose(
         min_inliers: fewer inliers than this makes the frame weak.
         min_flow_px: median motion below this makes the frame weak.
         method: "USAC_ACCURATE" (default) or "RANSAC"; see ROBUST_METHODS.
-        max_rotation_deg: a larger rotation between two frames is physically implausible and
-            makes the frame weak. When the camera has almost stopped, the essential matrix is
-            nearly undefined and recoverPose can pick the solution turned by 180 degrees.
+        max_rotation_deg: a larger rotation between two frames is physically implausible. An
+            essential matrix allows two rotations, 180 degrees apart about the baseline. When
+            the camera hardly moves or turns on the spot, there is too little parallax to tell
+            them apart and recoverPose can pick the wrong one. The other is then used, with a
+            note in `reason`; the frame is weak only if both are implausible.
 
     Returns:
         MotionEstimate with `T_curr_prev` (`x_curr = R @ x_prev + t`, |t| = 1).
@@ -143,12 +169,21 @@ def relative_pose(
     _, R, t, _ = cv2.recoverPose(E, pts_prev, pts_curr, K, mask=mask.copy())
     if inliers.sum() < min_inliers:
         return weak(f"only {inliers.sum()} inliers", inliers)
-    angle = np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1.0, 1.0)))
+    t, note = t.ravel(), ""
+    angle = np.degrees(rotation_angle(R))
     if angle > max_rotation_deg:
-        return weak(f"implausible rotation {angle:.1f} deg", inliers)
-    t = t.ravel()
+        other = other_rotation(E, R)
+        if np.degrees(rotation_angle(other)) > max_rotation_deg:
+            return weak(f"implausible rotation {angle:.1f} deg", inliers)
+        note = f"rotation {angle:.1f} deg replaced by the other solution"
+        log.info("%s (matches %d, median flow %.2f px)", note, n, flow)
+        R = other
+        if points_in_front(pts_prev[inliers], pts_curr[inliers], K, R, -t) > points_in_front(
+            pts_prev[inliers], pts_curr[inliers], K, R, t
+        ):
+            t = -t
     errors = epipolar_distances(pts_prev[inliers], pts_curr[inliers], K, R, t)
-    return MotionEstimate(make_pose(R, t), inliers, True, "", n, flow, float(np.median(errors)))
+    return MotionEstimate(make_pose(R, t), inliers, True, note, n, flow, float(np.median(errors)))
 
 
 def pnp_pose(

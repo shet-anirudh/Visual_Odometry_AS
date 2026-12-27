@@ -8,13 +8,14 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M7.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth, M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used, M6 done 2026-12-27: lower error than M5 on all of 00, 04, 05, 07.)
+**Current milestone: M7.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth (1.07 % / 1.163 since the 2026-12-27 fix below), M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used, M6 done 2026-12-27: lower error than M5 on all of 00, 04, 05, 07.)
 
 Open items to come back to:
-- M1 not passed: RMS 0.868 px vs target 0.5 px (Android phone, portrait, 1080p, 2026-12-24).
-  K is stable (fx 1423, fy 1424). Evidence: shadows on the board, mostly head-on views, motion.
-  Re-record with no shadows, more tilt, holding still at each pose. Demo must use this phone,
-  portrait, same video settings.
+- M1 not passed: RMS 1.124 px vs target 0.5 px (Android phone, landscape, 1080p, 2026-12-27;
+  the 2026-12-24 portrait video gave 0.868). K is stable (fx 1417, before 1423). Cause: the
+  printed board is bent. Letting OpenCV estimate its shape (calibrateCameraRO, one-off check)
+  gave 0.61 px, with the same 1.6 mm bend in both halves of the video. To pass: glue the board to
+  glass or stiff board and re-record. Demo videos must be landscape, same video settings.
 - Add a tilt/coverage warning to `scripts/calibrate.py`.
 - `scripts/download_kitti.py` can overwrite a `calib.txt` copied in while it runs.
 - Stereo (M5) fixed the three monocular heading jumps on 07 (truck at 638-644, 732, 1030), but
@@ -26,11 +27,16 @@ Open items to come back to:
   With BA off but keyframes kept: 07 = 1.81 % / 1.032, 04 = 0.84 % / 0.611, so on 04 BA helps
   rotation but not translation. Not measured on 00 and 05.
 - BA is slow, mostly SciPy's lsmr solver: 00 took 1083 s (4.2 frames/s) with other jobs running.
+- Fixed 2026-12-27: when recoverPose picks the rotation 180 deg off, `relative_pose` now uses the
+  essential matrix's other rotation instead of dropping the frame. Dropped frames had cost 25-28
+  deg of turning on the phone walk (gap 8.6 % -> 1.7 %) and a 1 deg turn at 07 frame 732. Only
+  monocular code is affected; 04 is unchanged and the stereo results do not use it.
 - M7 in progress. Final results, run once each from commit 0d62eec on 2026-12-27, M5 -> M6:
   09: 2.38 % / 0.740 -> 1.55 % / 0.517.  10: 1.22 % / 0.813 -> 1.00 % / 0.615.
   Do not change settings and re-run 09 or 10. README and results table are done
-  (`scripts/results_table.py`). Still needed: a new calibration video and a demo walk, then check
-  configs/phone.yaml on the walk; its settings are guesses. 7.4 GB free.
+  (`scripts/results_table.py`). Phone demo works on a walk around a house (2026-12-27): right
+  shape, gap 1.7 % of the path, 2 of 626 frames weak. M7 is done once this is pushed and public.
+  The demo video shows a house and a number plate: do not publish it without asking.
 
 ## How to work with me
 

@@ -105,7 +105,12 @@ python scripts/calibrate.py --video data/phone/calibration.mp4   # checkerboard 
 python scripts/demo.py --video data/phone/demo.mp4
 ```
 
-`configs/phone_camera.yaml` is the author's phone. For another phone, calibrate first and record
+![Path of a walk around a house, unknown scale](results/final/phone_walk.png)
+
+*A two-minute hand-held walk around a house, ending near where it began: the gap is 1.7 % of the
+path length. There is no ground truth, so this shows shape only.*
+
+`configs/phone_camera.yaml` is the author's phone, held in landscape. For another phone, calibrate first and record
 the demo with the same orientation and resolution. One camera cannot measure distance, so the
 output is labelled `unknown_scale`: it shows the shape of a walk at steady speed.
 
@@ -117,8 +122,10 @@ output is labelled `unknown_scale`: it shows the shape of a walk at steady speed
 - **Bundle adjustment does not improve everything.** On 04 it improved rotation, but translation
   was slightly better with keyframes alone (0.84 % against 0.96 %). On 10 it reduced drift over
   long stretches, but not translation error over 100 m (0.93 % against 0.80 % without it).
-- **Phone calibration is not good enough yet:** 0.87 px reprojection error against a goal of
-  0.5 px.
+- **Phone calibration misses its goal:** 1.12 px reprojection error against a goal of 0.5 px.
+  The printed board was not flat. Focal length agrees within 0.6 % with an earlier calibration.
+- **The phone path has no real distances.** Every step counts as the same length, so walking
+  slower or turning on the spot distorts the shape.
 - **Weak frames.** With fewer than 30 inliers the last motion is repeated; every such frame is
   listed in the output and in the per-frame CSV.
 
