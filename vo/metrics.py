@@ -116,3 +116,26 @@ def segment_errors(
                 )
             )
     return np.array(rows, dtype=np.float64).reshape(-1, 4)
+
+
+def absolute_errors(T_w_c_est: np.ndarray, T_w_c_true: np.ndarray) -> np.ndarray:
+    """Distance of every estimated position from the truth, after the best rigid alignment.
+
+    Segment errors look at stretches of at most 800 m, so they hardly notice whether a map fits
+    together when a place is visited again. This measures the whole path. The two paths start
+    in the same frame, but one small early turn error would swing everything after it, so the
+    estimate is first rotated and shifted (never scaled) to fit the truth as well as possible.
+
+    Args:
+        T_w_c_est, T_w_c_true: (N, 4, 4) camera-to-world poses for the same frames, metres.
+
+    Returns:
+        (N,) distances in metres. Their root mean square is the usual "ATE".
+    """
+    est, true = np.asarray(T_w_c_est)[:, :3, 3], np.asarray(T_w_c_true)[:, :3, 3]
+    if est.shape != true.shape:
+        raise ValueError(f"paths differ in length: {len(est)} and {len(true)}")
+    a, b = est - est.mean(axis=0), true - true.mean(axis=0)
+    U, _, Vt = np.linalg.svd(b.T @ a)
+    flip = np.diag([1.0, 1.0, np.sign(np.linalg.det(U @ Vt))])  # a rotation, never a mirror
+    return np.linalg.norm(a @ (U @ flip @ Vt).T - b, axis=1)

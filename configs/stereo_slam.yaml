@@ -1,0 +1,30 @@
+# Stereo SLAM (M9): the tracking of configs/stereo_ba.yaml, then loop closure over all keyframes.
+# Run: python scripts/run.py --config configs/stereo_slam.yaml --sequence 00
+# Never reads ground truth. Loop settings were chosen on 00, 05 and 07 only.
+
+mode: stereo_slam
+tracking: configs/stereo_ba.yaml   # used unchanged, so differences come from loop closure alone
+
+recognition:
+  n_words: 1000             # visual words: corners sampled from the sequence itself
+  min_travel_m: 50.0        # path driven since the older keyframe; closer ones are not a loop
+  min_relative_score: 0.4   # similarity compared with that of the previous keyframe
+  candidates: 3             # best-scoring old keyframes to verify
+
+verification:               # PnP both ways between the two keyframes
+  min_inliers: 40
+  ransac_threshold_px: 2.0
+  confidence: 0.999
+  max_iterations: 1000
+  max_disagreement_m: 0.3   # the two directions must give the same motion
+  max_disagreement_deg: 1.0
+
+pose_graph:                 # how far each kind of link is trusted (standard deviations)
+  tracking_sigma_m: 0.02
+  tracking_sigma_deg: 0.05
+  loop_sigma_m: 0.1
+  loop_sigma_deg: 0.2
+  max_loop_error: 5.0       # after fitting, drop loops off by more than this many deviations
+  iterations: 30
+
+seed: 0

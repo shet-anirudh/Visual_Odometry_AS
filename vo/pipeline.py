@@ -11,6 +11,7 @@ from vo.bundle import bundle_adjust
 from vo.dataset import StereoCalibration, read_gray
 from vo.features import Features, detect, match
 from vo.geometry import chain_poses, chain_scaled_poses, invert_pose
+from vo.loop import Loop, correct_poses, find_loops
 from vo.mapping import (
     Map,
     add_keyframe,
@@ -191,13 +192,13 @@ def run_stereo(
     return chain_poses(motions), rows
 
 
-def run_stereo_ba(
+def track_stereo_ba(
     left_paths: Sequence[Path],
     right_paths: Sequence[Path],
     calib: StereoCalibration,
     config: dict,
-) -> tuple[np.ndarray, list[dict]]:
-    """Stereo trajectory with keyframes and sliding-window bundle adjustment.
+) -> tuple[Map, list[tuple[int, np.ndarray]], list[dict]]:
+    """Track a stereo sequence with keyframes and sliding-window bundle adjustment.
 
     Each frame is located by PnP against the landmarks of the last keyframe. When it has moved
     far enough it becomes a keyframe itself, and bundle adjustment refines the last few
@@ -207,7 +208,11 @@ def run_stereo_ba(
     Fallback for a weak frame: stay at the keyframe's pose if the image has barely moved since,
     otherwise repeat the last frame-to-frame motion and start a new, unlinked keyframe.
 
-    Args and returns: as `run_stereo`, with config from configs/stereo_ba.yaml.
+    Args: as `run_stereo`, with config from configs/stereo_ba.yaml.
+
+    Returns:
+        The map; for each frame the index of its keyframe and its pose in that keyframe,
+        (4, 4) `T_kf_c`; and one log row (dict) per frame after the first.
     """
     cv2.setRNGSeed(config["seed"])
     feat, ste, pnp, weak = (config[k] for k in ("features", "stereo", "pnp", "weak_frame"))
@@ -320,8 +325,58 @@ def run_stereo_ba(
             else "",
             "" if est.ok else f" | WEAK: {est.reason}; {fallback}",
         )
-    poses = np.array([world.keyframes[i].T_w_c @ T_kf_c for i, T_kf_c in located])
-    return poses, rows
+    return world, located, rows
+
+
+def frame_poses(world: Map, located: list[tuple[int, np.ndarray]]) -> np.ndarray:
+    """(N, 4, 4) poses `T_w_c` of all frames from their keyframes' current poses."""
+    return np.array([world.keyframes[i].T_w_c @ T_kf_c for i, T_kf_c in located])
+
+
+def run_stereo_ba(
+    left_paths: Sequence[Path],
+    right_paths: Sequence[Path],
+    calib: StereoCalibration,
+    config: dict,
+) -> tuple[np.ndarray, list[dict]]:
+    """Stereo trajectory with bundle adjustment. Args and returns: as `run_stereo`."""
+    world, located, rows = track_stereo_ba(left_paths, right_paths, calib, config)
+    return frame_poses(world, located), rows
+
+
+def run_stereo_slam(
+    left_paths: Sequence[Path],
+    right_paths: Sequence[Path],
+    calib: StereoCalibration,
+    tracking: dict,
+    config: dict,
+) -> tuple[np.ndarray, list[dict], list[Loop]]:
+    """Stereo SLAM: track the whole sequence, then close loops over all its keyframes.
+
+    Loop closure runs after tracking, not during it, and corrects keyframe poses only: the
+    landmarks are not moved. Frames move with their keyframes.
+
+    Args:
+        left_paths, right_paths, calib: as `run_stereo`.
+        tracking: parsed configs/stereo_ba.yaml.
+        config: parsed configs/stereo_slam.yaml.
+
+    Returns:
+        (N, 4, 4) poses `T_w_c`, the per-frame log rows, and the loops found.
+    """
+    world, located, rows = track_stereo_ba(left_paths, right_paths, calib, tracking)
+    loops = close_loops(world, calib, tracking["features"]["ratio"], config)
+    return frame_poses(world, located), rows, loops
+
+
+def close_loops(world: Map, calib: StereoCalibration, ratio: float, config: dict) -> list[Loop]:
+    """Find loops and correct the keyframe poses of the map in place."""
+    loops = find_loops(world.keyframes, calib, ratio, config)
+    poses = np.array([keyframe.T_w_c for keyframe in world.keyframes])
+    corrected = correct_poses(poses, loops, config["pose_graph"])
+    for keyframe, T_w_c in zip(world.keyframes, corrected, strict=True):
+        keyframe.T_w_c = T_w_c
+    return loops
 
 
 def run_unknown_scale(

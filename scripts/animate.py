@@ -3,10 +3,12 @@
     python scripts/animate.py gif --sequence 00     # results/final/00.gif, paths only
     python scripts/animate.py video --sequence 07   # results/07_demo.mp4
 
-Both show a trajectory saved by scripts/run.py with configs/stereo_ba.yaml; nothing is
-estimated again. The tracked points were not saved, so the video repeats the tracking step for
-display: each frame is matched to the keyframe the real run used, with stereo depth from before
-bundle adjustment. The video contains KITTI images: credit KITTI, and never commit it.
+Both show a trajectory saved by scripts/run.py with configs/stereo_ba.yaml; nothing is estimated
+again. If there is also a run with configs/stereo_slam.yaml, the GIF ends by moving the path to
+its position after loop closure (the in-between shapes are only an animation). The tracked points
+were not saved, so the video repeats the tracking step for display: each frame is matched to the
+keyframe the real run used, with stereo depth from before bundle adjustment. The video contains
+KITTI images: credit KITTI, and never commit it.
 """
 
 import argparse
@@ -36,7 +38,7 @@ from vo.dataset import (  # noqa: E402
     read_gray,
 )
 from vo.features import detect, match  # noqa: E402
-from vo.metrics import step_lengths  # noqa: E402
+from vo.metrics import absolute_errors, step_lengths  # noqa: E402
 from vo.motion import pnp_pose  # noqa: E402
 from vo.stereo import match_stereo, points_from_disparity  # noqa: E402
 
@@ -60,6 +62,7 @@ def load_paths(sequence: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
 def make_gif(sequence: str, out: Path, n_images: int, fps: int) -> None:
     """The estimated path drawing itself beside the true one, seen from above."""
     est, true, driven, error = load_paths(sequence)
+    truth_poses = load_ground_truth_poses(sequence)
     fig, ax = plt.subplots(figsize=(6, 6), dpi=80)
     both = np.vstack([est, true])[:, [0, 2]]
     margin = 0.05 * np.ptp(both, axis=0).max()
@@ -75,7 +78,23 @@ def make_gif(sequence: str, out: Path, n_images: int, fps: int) -> None:
     ax.legend(loc="upper left")
     title = ax.set_title(" ")
 
-    def draw(k: int):
+    corrected = Path("results") / f"{sequence}_slam.txt"
+    after = load_poses(corrected)[:, :3, 3] if corrected.exists() else est
+    rms = 0.0
+    if corrected.exists():
+        rms = np.sqrt(np.mean(absolute_errors(load_poses(corrected), truth_poses) ** 2))
+
+    def draw(k: float):
+        if k > len(est) - 1:  # past the end: loop closure, share runs from 0 to 1
+            share = min(k - (len(est) - 1), 1.0)
+            path = (1 - share) * est + share * after
+            est_line.set_data(path[:, 0], path[:, 2])
+            est_line.set_label("stereo SLAM")
+            dot.set_data([path[-1, 0]], [path[-1, 2]])
+            title.set_text(f"KITTI {sequence}: loops closed, RMS position error {rms:.1f} m")
+            ax.legend(loc="upper left")
+            return
+        k = int(k)
         true_line.set_data(true[: k + 1, 0], true[: k + 1, 2])
         est_line.set_data(est[: k + 1, 0], est[: k + 1, 2])
         dot.set_data([est[k, 0]], [est[k, 2]])
@@ -84,7 +103,10 @@ def make_gif(sequence: str, out: Path, n_images: int, fps: int) -> None:
         )
 
     frames = np.linspace(0, len(est) - 1, n_images).astype(int).tolist()
-    frames += [frames[-1]] * (2 * fps)  # hold the finished path for two seconds
+    frames += [frames[-1]] * fps  # hold the finished path for a second
+    if corrected.exists():
+        frames += (frames[-1] + np.linspace(0.05, 1, 15)).tolist()
+        frames += [frames[-1]] * (3 * fps)
     out.parent.mkdir(parents=True, exist_ok=True)
     FuncAnimation(fig, draw, frames=frames).save(out, writer=PillowWriter(fps=fps))
     plt.close(fig)

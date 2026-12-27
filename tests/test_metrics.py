@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from vo.geometry import make_pose, rotation_y
-from vo.metrics import segment_errors, step_lengths
+from vo.metrics import absolute_errors, segment_errors, step_lengths
 
 
 def straight_path(n: int = 301, step: float = 1.0, turn: float = 0.0) -> np.ndarray:
@@ -48,3 +48,22 @@ def test_short_path_has_no_segments() -> None:
 def test_rejects_different_lengths() -> None:
     with pytest.raises(ValueError):
         segment_errors(straight_path(10), straight_path(11))
+
+
+def test_absolute_error_ignores_placement_but_not_scale() -> None:
+    path = straight_path(101)
+    path[:, 0, 3] = np.sin(np.arange(101) / 10) * 5  # not a straight line, so the fit is unique
+    moved = make_pose(rotation_y(0.8), [5.0, 1.0, -3.0]) @ path
+    np.testing.assert_allclose(absolute_errors(moved, path), 0, atol=1e-9)
+    longer = path.copy()
+    longer[:, :3, 3] *= 1.1
+    assert absolute_errors(longer, path).max() == pytest.approx(5.0, rel=0.02)  # 10% of 50 m
+
+
+def test_absolute_error_does_not_mirror_the_path() -> None:
+    path = straight_path(101)
+    path[:, 0, 3] = np.sin(np.arange(101) / 10) * 5
+    path[:, 1, 3] = np.cos(np.arange(101) / 7) * 5
+    mirrored = path.copy()
+    mirrored[:, 0, 3] *= -1
+    assert absolute_errors(mirrored, path).max() > 1.0

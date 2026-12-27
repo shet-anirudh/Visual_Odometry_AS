@@ -15,7 +15,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from vo.dataset import KITTI_ROOT, load_ground_truth_poses, load_poses  # noqa: E402
-from vo.metrics import SEGMENT_LENGTHS_M, segment_errors  # noqa: E402
+from vo.metrics import SEGMENT_LENGTHS_M, absolute_errors, segment_errors  # noqa: E402
 
 
 def main() -> None:
@@ -25,12 +25,17 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=KITTI_ROOT)
     args = parser.parse_args()
 
-    errors = segment_errors(
-        load_poses(args.estimate), load_ground_truth_poses(args.sequence, args.root)
-    )
+    estimate = load_poses(args.estimate)
+    truth = load_ground_truth_poses(args.sequence, args.root)
+    errors = segment_errors(estimate, truth)
     print(f"sequence {args.sequence}: {args.estimate}")
     if "scale_from_ground_truth" in args.estimate.stem:
         print("SCALE FROM GROUND TRUTH: not comparable with stereo or published results")
+    whole = absolute_errors(estimate, truth)
+    print(
+        f"whole path, best rigid fit: RMS {np.sqrt(np.mean(whole**2)):.2f} m, "
+        f"largest {whole.max():.2f} m"
+    )
     if len(errors) == 0:
         sys.exit("no segments: the path is shorter than 100 m")
 

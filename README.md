@@ -1,32 +1,47 @@
-# Visual odometry from scratch
+# Stereo visual SLAM from scratch
 
 Estimates a camera's path from video using classical geometry: no deep learning, no GPU, and no
-existing VO or SLAM library. The main result is **stereo visual odometry with sliding-window
-bundle adjustment**, evaluated on the KITTI odometry benchmark.
+existing VO or SLAM library. It tracks a stereo camera with sliding-window **bundle adjustment**,
+then recognises places it has seen before and corrects the path with **loop closure**. Evaluated
+on the KITTI odometry benchmark.
 
 ![The estimated path drawing itself beside the true one on KITTI sequence 00](results/final/00.gif)
 
-*KITTI sequence 00, 3.7 km. The estimate uses only the two cameras. The gap that opens up is drift.*
+*KITTI sequence 00, 3.7 km, using only the two cameras. The gap that opens up is drift. At the end,
+loop closure pulls the path into place.*
 
 ## Results
 
 <!-- results:start -->
-| Sequence | Used for | Stereo + PnP: translation | rotation | + bundle adjustment: translation | rotation |
-|---|---|---|---|---|---|
-| 00 | development | 2.50 % | 1.064 | 1.51 % | 0.575 |
-| 04 | development | 1.55 % | 0.641 | 0.96 % | 0.525 |
-| 05 | development | 1.67 % | 0.812 | 1.05 % | 0.440 |
-| 07 | development | 2.21 % | 1.528 | 1.41 % | 0.829 |
-| 09 | **final test** | 2.38 % | 0.740 | 1.55 % | 0.517 |
-| 10 | **final test** | 1.22 % | 0.813 | 1.00 % | 0.615 |
+**Whole path:** RMS position error after the best rigid fit.
 
-KITTI segment error over 100-800 m; rotation in deg/100m; lower is better. No ground
-truth is used to estimate the paths. The same settings for every sequence: `configs/stereo.yaml`, `configs/stereo_ba.yaml`.
+| Sequence | Used for | Stereo + PnP | + bundle adjustment | + loop closure (SLAM) |
+|---|---|---|---|---|
+| 00 | development | 28.53 m | 10.52 m | 2.26 m |
+| 04 | development | 1.66 m | 0.81 m | 0.81 m |
+| 05 | development | 9.91 m | 4.17 m | 1.17 m |
+| 07 | development | 5.11 m | 2.50 m | 0.69 m |
+| 09 | **final test** | 14.99 m | 6.90 m | 2.91 m |
+| 10 | **final test** | 3.01 m | 2.19 m | 2.19 m |
+
+**KITTI segment error:** translation, then rotation in deg/100m, over 100-800 m.
+
+| Sequence | Used for | Stereo + PnP | + bundle adjustment | + loop closure (SLAM) |
+|---|---|---|---|---|
+| 00 | development | 2.50 %, 1.064 | 1.51 %, 0.575 | 1.04 %, 0.432 |
+| 04 | development | 1.55 %, 0.641 | 0.96 %, 0.525 | 0.96 %, 0.525 |
+| 05 | development | 1.67 %, 0.812 | 1.05 %, 0.440 | 0.60 %, 0.283 |
+| 07 | development | 2.21 %, 1.528 | 1.41 %, 0.829 | 0.66 %, 0.419 |
+| 09 | **final test** | 2.38 %, 0.740 | 1.55 %, 0.517 | 1.42 %, 0.472 |
+| 10 | **final test** | 1.22 %, 0.813 | 1.00 %, 0.615 | 1.00 %, 0.615 |
+
+Lower is better. No ground truth is used to estimate the paths. The same settings for
+every sequence: `configs/stereo.yaml`, `configs/stereo_ba.yaml`, `configs/stereo_slam.yaml`.
 Made by `python scripts/results_table.py`.
 <!-- results:end -->
 
 Settings were chosen while looking at the development sequences only. Sequences 09 and 10 were
-run once, at the end. These are this project's own measurements with the KITTI segment metric,
+run once with each method, after its settings were fixed. These are this project's own measurements with the KITTI segment metric,
 not an official benchmark submission. More plots are in [results/final](results/final).
 
 ## How it works
@@ -41,6 +56,9 @@ not an official benchmark submission. More plots are in [results/final](results/
    up per keyframe instead of per frame.
 5. **Bundle adjustment** (`vo/bundle.py`): the last 5 keyframes and their shared 3D points are
    refined together, with a sparse Jacobian and Huber weights.
+6. **Loop closure** (`vo/loop.py`, `vo/posegraph.py`): keyframes that look alike (bags of visual
+   words) are checked with PnP in both directions. Verified loops join a pose graph, which spreads
+   the error over the whole loop. This runs once, after tracking has finished.
 
 Scale comes from the stereo baseline. The stereo code never reads ground truth, and a test checks
 this. A monocular mode (essential matrix) is also included. It borrows step lengths from ground
@@ -82,7 +100,8 @@ python scripts/evaluate.py --sequence 07 --estimate results/07_ba.txt
 python scripts/plot.py --sequence 07 --estimate results/07_ba.txt --label "stereo VO + BA"
 ```
 
-Use `configs/stereo.yaml` for the version without bundle adjustment (it writes `results/07.txt`).
+For loop closure use `configs/stereo_slam.yaml` (it writes `results/07_slam.txt`), and for the
+version without bundle adjustment `configs/stereo.yaml` (`results/07.txt`).
 Sequence 07 has 1101 frames and took under 4 minutes with bundle adjustment on a 4-core CPU.
 
 ## Make the animations
@@ -116,8 +135,10 @@ output is labelled `unknown_scale`: it shows the shape of a walk at steady speed
 
 ## Known limitations
 
-- **Drift.** This is visual odometry, not SLAM: it does not recognise places it has seen before,
-  so errors build up. On sequence 00 the estimate visibly misses streets it returns to.
+- **Loop closure is not live.** It corrects the path after the drive, and moves only the camera
+  poses, not the 3D points.
+- **No loop, no help.** Sequences 04 and 10 never return to a place, so their error is unchanged
+  and drift simply builds up.
 - **Not real time.** Bundle adjustment ran at 3-5 frames/s; KITTI records 10 frames/s.
 - **Bundle adjustment does not improve everything.** On 04 it improved rotation, but translation
   was slightly better with keyframes alone (0.84 % against 0.96 %). On 10 it reduced drift over

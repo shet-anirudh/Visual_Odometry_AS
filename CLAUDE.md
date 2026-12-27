@@ -8,7 +8,7 @@ in an interview, so correctness and understanding matter more than speed of deli
 
 ## Current status
 
-**Current milestone: M7.** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth (1.07 % / 1.163 since the 2026-12-27 fix below), M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used, M6 done 2026-12-27: lower error than M5 on all of 00, 04, 05, 07.)
+**Current milestone: none in progress (M8 is optional; M1 is still open).** Update this line when a milestone's check passes. (M0 done 2026-12-23, M2 done 2026-12-24, M3 done 2026-12-24: median rotation error on 04 = 0.0288 deg/frame, M4 done 2026-12-26: 07 has the right shape, 1.31 % / 1.361 deg/100m, scale from ground truth (1.07 % / 1.163 since the 2026-12-27 fix below), M5 done 2026-12-26: stereo on 07 = 2.21 % / 1.528 deg/100m, on 04 = 1.55 % / 0.641 deg/100m, no ground truth used, M6 done 2026-12-27: lower error than M5 on all of 00, 04, 05, 07, M7 done 2026-12-27: public clone installs from the README and passes all 115 tests, M9 done 2026-12-27: whole-path error on 00 10.52 -> 2.26 m, on 05 4.17 -> 1.17 m.)
 
 Open items to come back to:
 - M1 not passed: RMS 1.124 px vs target 0.5 px (Android phone, landscape, 1080p, 2026-12-27;
@@ -31,12 +31,19 @@ Open items to come back to:
   essential matrix's other rotation instead of dropping the frame. Dropped frames had cost 25-28
   deg of turning on the phone walk (gap 8.6 % -> 1.7 %) and a 1 deg turn at 07 frame 732. Only
   monocular code is affected; 04 is unchanged and the stereo results do not use it.
-- M7 in progress. Final results, run once each from commit 0d62eec on 2026-12-27, M5 -> M6:
+- Final results, run once each from commit ffe138e on 2026-12-27, M5 -> M6:
   09: 2.38 % / 0.740 -> 1.55 % / 0.517.  10: 1.22 % / 0.813 -> 1.00 % / 0.615.
   Do not change settings and re-run 09 or 10. README and results table are done
   (`scripts/results_table.py`). Phone demo works on a walk around a house (2026-12-27): right
-  shape, gap 1.7 % of the path, 2 of 626 frames weak. M7 is done once this is pushed and public.
+  shape, gap 1.7 % of the path, 2 of 626 frames weak.
   The demo video shows a house and a number plate: do not publish it without asking.
+
+- M9 results (configs/stereo_slam.yaml, no setting tuned), whole-path RMS M6 -> SLAM: 00 10.52 ->
+  2.26 m, 05 4.17 -> 1.17, 07 2.50 -> 0.69, 09 6.90 -> 2.91 (3 loops). 04 and 10 have no loops and
+  are identical to M6. 09 and 10 were run once: do not tune and re-run them.
+  All 512 loops on 00, 05, 07 are within 1.3 m of ground truth. Not investigated: on 00 they
+  differ from it by 0.76 m (median), on 05 by 0.12 m. Loop closure runs after tracking and does
+  not move landmarks. It may now be called SLAM.
 
 ## How to work with me
 
@@ -130,6 +137,8 @@ vo/motion.py      essential matrix, PnP
 vo/stereo.py      stereo matching and depth
 vo/mapping.py     keyframes, 3D points
 vo/bundle.py      sliding-window bundle adjustment
+vo/loop.py        place recognition, loop verification and correction (M9)
+vo/posegraph.py   pose graph optimisation (M9)
 vo/pipeline.py    joins the steps; no maths here
 vo/metrics.py     KITTI segment error
 scripts/          download_kitti.py, calibrate.py, run.py, evaluate.py, plot.py
